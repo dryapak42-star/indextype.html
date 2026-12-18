@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CodeType — Code Touch Typing Trainer</title>
+<style>
+  :root {
+    --bg: #1e1e24;
+    --panel: #25252d;
+    --text-dim: #5c5c6b;
+    --text-error: #ff5555;
+    --accent: #00d2ff;
+    --accent-glow: rgba(0, 210, 255, 0.25);
+
+    /* Syntax highlighting colors */
+    --syn-keyword: #c678dd;
+    --syn-string: #98c379;
+    --syn-number: #d19a66;
+    --syn-func: #61afef;
+    --syn-tag: #e06c75;
+    --syn-default: #e2e2e8;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--syn-default);
+    font-family: 'Fira Code', 'Consolas', 'Courier New', monospace;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+  }
+
+  .container { width: 100%; max-width: 920px; }
+
+  header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 24px;
+    flex-wrap: wrap;
+    gap: 15px;
+  }
+
+  .logo {
+    font-size: 1.5rem;
+    font-weight: bold;
+    color: var(--accent);
+    letter-spacing: 1px;
+  }
+
+  .controls {
+    display: flex;
+    gap: 12px;
+    background: var(--panel);
+    padding: 8px 14px;
+    border-radius: 10px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .group { display: flex; gap: 6px; align-items: center; }
+  .divider { width: 2px; height: 20px; background: #3a3a46; }
+
+  button {
+    background: transparent;
+    border: none;
+    color: var(--text-dim);
+    font-family: inherit;
+    font-size: 0.9rem;
+    padding: 6px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: 0.2s;
+  }
+
+  button:hover { color: var(--syn-default); }
+  button.active {
+    color: var(--bg);
+    background: var(--accent);
+    font-weight: bold;
+  }
+
+  .stats-bar {
+    display: flex;
+    gap: 24px;
+    margin-bottom: 12px;
+    font-size: 1rem;
+    color: var(--accent);
+  }
+
+  .typing-box {
+    background: var(--panel);
+    padding: 28px;
+    border-radius: 12px;
+    font-size: 1.25rem;
+    line-height: 1.75;
+    white-space: pre;
+    overflow-x: auto;
+    position: relative;
+    border: 2px solid transparent;
+    transition: border-color 0.2s;
+    user-select: none;
+    cursor: text;
+  }
+
+  .typing-box.focused {
+    border-color: var(--accent);
+    box-shadow: 0 0 20px var(--accent-glow);
+  }
+
+  /* Untyped characters: dimmed syntax highlighting */
+  .char { position: relative; opacity: 0.42; transition: opacity 0.08s; }
+  .char.tok-keyword { color: var(--syn-keyword); }
+  .char.tok-string  { color: var(--syn-string); }
+  .char.tok-number  { color: var(--syn-number); }
+  .char.tok-func    { color: var(--syn-func); }
+  .char.tok-tag     { color: var(--syn-tag); }
+  .char.tok-default { color: var(--syn-default); }
+
+  /* Correctly typed characters: full brightness */
+  .char.correct { opacity: 1; }
+
+  /* Incorrect characters */
+  .char.incorrect {
+    opacity: 1;
+    color: var(--text-error) !important;
+    background: rgba(255, 85, 85, 0.2);
+    border-radius: 2px;
+  }
+
+  /* Caret */
+  .char.current::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 2px;
+    bottom: 2px;
+    width: 2px;
+    background: var(--accent);
+    animation: blink 1s infinite;
+  }
+
+  @keyframes blink {
+    0%, 50% { opacity: 1; }
+    51%, 100% { opacity: 0; }
+  }
+
+  #hidden-input { position: absolute; opacity: 0; pointer-events: none; }
+
+  .hint {
+    margin-top: 16px;
+    text-align: center;
+    color: var(--text-dim);
+    font-size: 0.85rem;
+  }
+
+  .hint button { color: var(--accent); text-decoration: underline; }
+
+  /* Results Modal */
+  .modal-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.75);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 100;
+  }
+
+  .modal-overlay.show { display: flex; }
+
+  .modal {
+    background: var(--panel);
+    padding: 32px;
+    border-radius: 16px;
+    width: 90%;
+    max-width: 440px;
+    text-align: center;
+    border: 1px solid var(--accent);
+    box-shadow: 0 0 30px var(--accent-glow);
+  }
+
+  .modal h2 { color: var(--accent); margin-bottom: 20px; font-size: 1.6rem; }
+
+  .result-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+    margin-bottom: 24px;
+  }
+
+  .result-item { background: var(--bg); padding: 14px 8px; border-radius: 10px; }
+  .result-val { font-size: 1.5rem; font-weight: bold; color: var(--syn-default); }
+  .result-label { font-size: 0.75rem; color: var(--text-dim); margin-top: 4px; }
+
+  .restart-btn {
+    background: var(--accent);
+    color: var(--bg);
+    font-weight: bold;
+    font-size: 1rem;
+    padding: 12px 28px;
+    border-radius: 8px;
+    width: 100%;
+  }
+
+  .restart-btn:hover { opacity: 0.9; color: var(--bg); }
+</style>
+</head>
+<body>
+
+<div class="container">
+  <header>
+    <div class="logo">&lt;CodeType/&gt;</div>
+    <div class="controls">
+      <div class="group" id="lang-buttons">
+        <button class="active" data-lang="python">Python</button>
+        <button data-lang="js">JavaScript</button>
+        <button data-lang="cpp">C++</button>
+        <button data-lang="java">Java</button>
+        <button data-lang="html">HTML</button>
+      </div>
+      <div class="divider"></div>
+      <div class="group" id="line-buttons">
+        <button class="active" data-lines="3">3 lines</button>
+        <button data-lines="5">5 lines</button>
+        <button data-lines="8">8 lines</button>
+        <button data-lines="12">12 lines</button>
+        <button data-lines="15">15 lines</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="stats-bar">
+    <div>Time: <span id="live-time">0.0</span> s</div>
+    <div>Speed: <span id="live-cps">0.0</span> chars/s</div>
+  </div>
+
+  <div class="typing-box" id="typing-box" onclick="focusInput()">
+    <div id="code-display"></div>
+    <textarea id="hidden-input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea>
+  </div>
+
+  <div class="hint">
+    Click on the code box and start typing. Made by KrakWaf • <button onclick="initTest()">Generate new code (Esc)</button>
+  </div>
+</div>
+
+<div class="modal-overlay" id="result-modal">
+  <div class="modal">
+    <h2>Finished!</h2>
+    <div class="result-grid">
+      <div class="result-item">
+        <div class="result-val" id="res-cps">0.0</div>
+        <div class="result-label">chars / sec</div>
+      </div>
+      <div class="result-item">
+        <div class="result-val" id="res-time">0.0s</div>
+        <div class="result-label">time</div>
+      </div>
+      <div class="result-item">
+        <div class="result-val" id="res-score">0</div>
+        <div class="result-label">score</div>
+      </div>
+    </div>
+    <button class="restart-btn" onclick="initTest()">Next Random Code</button>
+  </div>
+</div>
+
+<script>
+// Dictionaries for random code generation
+const WORDS = {
+  funcs: ['processData', 'getTotal', 'filterItems', 'calcScore', 'findMax', 'updateUser', 'parseList', 'checkStatus', 'buildCache', 'sortValues'],
+  vars: ['items', 'values', 'scores', 'users', 'prices', 'nodes', 'counts', 'records', 'packets', 'tasks'],
+  item: ['item', 'val', 'num', 'user', 'entry', 'node', 'el', 'point', 'unit', 'row'],
+  acc: ['total', 'sum', 'res', 'count', 'acc', 'output', 'result', 'score', 'temp', 'limit'],
+  strings: ['"ready"', '"active"', '"done"', '"error"', '"valid"', '"guest"', '"admin"', '"ok"', '"start"', '"next"'],
+  ops: ['>', '>=', '<', '==', '!='],
+  tags: ['div', 'section', 'article', 'main', 'header', 'footer', 'card', 'box'],
+  classes: ['container', 'wrapper', 'card-body', 'btn-primary', 'nav-list', 'grid-item', 'header-top', 'content']
+};
+
+const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+const randInt = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
+const randArr = (len = 4) => Array.from({ length: len }, () => randInt(1, 99)).join(', ');
+
+// Random code generator for the selected language and line count
+function generateRandomCode(lang, targetLines) {
+  const lines = [];
+
+  while (lines.length < targetLines) {
+    const fn = pick(WORDS.funcs);
+    const arr = pick(WORDS.vars);
+    const it = pick(WORDS.item);
+    const acc = pick(WORDS.acc);
+    const str = pick(WORDS.strings);
+    const op = pick(WORDS.ops);
+    const num = randInt(5, 50);
+    const nums = randArr(randInt(3, 5));
+
+    let block = [];
+
+    if (lang === 'python') {
+      const blocks = [
+        [
+          `def ${fn}(${arr}):`,
+          `    ${acc} = 0`,
+          `    for ${it} in ${arr}:`,
+          `        if ${it} ${op} ${num}:`,
+          `            ${acc} += ${it}`,
+          `    return ${acc}`
+        ],
+        [
+          `${arr} = [${nums}]`,
+          `${acc} = [x * ${randInt(2, 5)} for x in ${arr} if x ${op} ${num}]`,
+          `print(${str}, len(${acc}))`
+        ],
+        [
+          `status = ${str}`,
+          `if len(${arr}) ${op} ${randInt(1, 5)}:`,
+          `    status = ${pick(WORDS.strings)}`,
+          `print(status)`
+        ]
+      ];
+      block = pick(blocks);
+    }
+
+    else if (lang === 'js') {
+      const blocks = [
+        [
+          `function ${fn}(${arr}) {`,
+          `  let ${acc} = 0;`,
+          `  for (const ${it} of ${arr}) {`,
+          `    if (${it} ${op} ${num}) {`,
+          `      ${acc} += ${it};`,
+          `    }`,
+          `  }`,
+          `  return ${acc};`,
+          `}`
+        ],
+        [
+          `const ${arr} = [${nums}];`,
+          `const ${acc} = ${arr}.filter(${it} => ${it} ${op} ${num});`,
+          `console.log(${str}, ${acc}.length);`
+        ],
+        [
+          `const ${fn} = (${it}, limit = ${num}) => {`,
+          `  return ${it} ${op} limit ? ${str} : ${pick(WORDS.strings)};`,
+          `};`
+        ]
+      ];
+      block = pick(blocks);
+    }
+
+    else if (lang === 'cpp') {
+      const blocks = [
+        [
+          `int ${fn}(vector<int>& ${arr}) {`,
+          `    int ${acc} = 0;`,
+          `    for (int ${it} : ${arr}) {`,
+          `        if (${it} ${op} ${num}) {`,
+          `            ${acc} += ${it};`,
+          `        }`,
+          `    }`,
+          `    return ${acc};`,
+          `}`
+        ],
+        [
+          `vector<int> ${arr} = {${nums}};`,
+          `int ${acc} = ${randInt(0, 10)};`,
+          `cout << ${str} << " " << ${arr}.size() << endl;`
+        ]
+      ];
+      block = pick(blocks);
+    }
+
+    else if (lang === 'java') {
+      const blocks = [
+        [
+          `public static int ${fn}(int[] ${arr}) {`,
+          `    int ${acc} = 0;`,
+          `    for (int ${it} : ${arr}) {`,
+          `        if (${it} ${op} ${num}) {`,
+          `            ${acc} += ${it};`,
+          `        }`,
+          `    }`,
+          `    return ${acc};`,
+          `}`
+        ],
+        [
+          `int[] ${arr} = {${nums}};`,
+          `String msg = ${str};`,
+          `System.out.println(msg + ": " + ${arr}.length);`
+        ]
+      ];
+      block = pick(blocks);
+    }
+
+    else if (lang === 'html') {
+      const tag = pick(WORDS.tags);
+      const cls = pick(WORDS.classes);
+      const blocks = [
+        [
+          `<${tag} class="${cls}">`,
+          `  <h2>${fn}</h2>`,
+          `  <p data-count="${num}">Status: ${str.replace(/"/g, '')}</p>`,
+          `  <button id="${acc}">Run</button>`,
+          `</${tag}>`
+        ],
+        [
+          `<ul class="${cls}">`,
+          `  <li data-id="${randInt(1, 9)}">${pick(WORDS.vars)}</li>`,
+          `  <li data-id="${randInt(10, 99)}">${pick(WORDS.vars)}</li>`,
+          `</ul>`
+        ]
+      ];
+      block = pick(blocks);
+    }
+
+    for (const line of block) {
+      if (lines.length < targetLines) {
+        lines.push(line);
+      }
+    }
+  }
+
+  return lines.join('\n');
+}
+
+// Character-by-character syntax highlighting map
+function getSyntaxMap(code, lang) {
+  const tokenMap = new Array(code.length).fill('tok-default');
+
+  const rules = lang === 'html'
+    ? [
+        { regex: /<\/?[a-zA-Z0-9-]+|>/g, type: 'tok-tag' },
+        { regex: /"[^"]*"|'[^']*'/g, type: 'tok-string' },
+        { regex: /\b[a-zA-Z-]+(?==)/g, type: 'tok-keyword' },
+        { regex: /\b\d+\b/g, type: 'tok-number' }
+      ]
+    : [
+        { regex: /"[^"]*"|'[^']*'/g, type: 'tok-string' },
+        { regex: /\b(def|return|for|in|if|else|function|let|const|of|int|vector|public|static|void|String|cout|endl)\b/g, type: 'tok-keyword' },
+        { regex: /\b[a-zA-Z_]\w*(?=\s*\()/g, type: 'tok-func' },
+        { regex: /\b\d+\b/g, type: 'tok-number' }
+      ];
+
+  for (const rule of rules) {
+    let match;
+    while ((match = rule.regex.exec(code)) !== null) {
+      for (let i = match.index; i < match.index + match[0].length; i++) {
+        if (tokenMap[i] === 'tok-default') {
+          tokenMap[i] = rule.type;
+        }
+      }
+    }
+  }
+  return tokenMap;
+}
+
+let currentLang = 'python';
+let lineCount = 3;
+let targetCode = '';
+let syntaxMap = [];
+let startTime = null;
+let timerInterval = null;
+let isFinished = false;
+
+const codeDisplay = document.getElementById('code-display');
+const hiddenInput = document.getElementById('hidden-input');
+const typingBox = document.getElementById('typing-box');
+const liveTimeEl = document.getElementById('live-time');
+const liveCpsEl = document.getElementById('live-cps');
+const modal = document.getElementById('result-modal');
+
+function renderCode(typed = '') {
+  codeDisplay.innerHTML = '';
+  for (let i = 0; i < targetCode.length; i++) {
+    const span = document.createElement('span');
+    span.className = `char ${syntaxMap[i]}`;
+    const char = targetCode[i];
+
+    span.textContent = char === '\n' ? '↵\n' : char;
+
+    if (i < typed.length) {
+      if (typed[i] === char) {
+        span.classList.add('correct');
+      } else {
+        span.classList.add('incorrect');
+      }
+    } else if (i === typed.length) {
+      span.classList.add('current');
+    }
+    codeDisplay.appendChild(span);
+  }
+}
+
+function initTest() {
+  clearInterval(timerInterval);
+  startTime = null;
+  isFinished = false;
+  modal.classList.remove('show');
+  liveTimeEl.textContent = '0.0';
+  liveCpsEl.textContent = '0.0';
+
+  targetCode = generateRandomCode(currentLang, lineCount);
+  syntaxMap = getSyntaxMap(targetCode, currentLang);
+  hiddenInput.value = '';
+  renderCode('');
+  focusInput();
+}
+
+function focusInput() {
+  hiddenInput.focus();
+  typingBox.classList.add('focused');
+}
+
+hiddenInput.addEventListener('blur', () => typingBox.classList.remove('focused'));
+
+hiddenInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    initTest();
+    return;
+  }
+  if (e.key === 'Tab') {
+    e.preventDefault();
+    const pos = hiddenInput.value.length;
+    const remaining = targetCode.slice(pos);
+    const spacesMatch = remaining.match(/^ +/);
+    hiddenInput.value += spacesMatch ? spacesMatch[0] : '  ';
+    handleInput();
+  }
+});
+
+hiddenInput.addEventListener('input', handleInput);
+
+function handleInput() {
+  if (isFinished) return;
+  const typed = hiddenInput.value;
+
+  if (!startTime && typed.length > 0) {
+    startTime = Date.now();
+    timerInterval = setInterval(updateLiveStats, 100);
+  }
+
+  renderCode(typed);
+
+  if (typed.length >= targetCode.length) {
+    finishTest(typed);
+  }
+}
+
+function updateLiveStats() {
+  if (!startTime) return;
+  const elapsed = (Date.now() - startTime) / 1000;
+  const typedLen = hiddenInput.value.length;
+  const cps = elapsed > 0 ? (typedLen / elapsed) : 0;
+
+  liveTimeEl.textContent = elapsed.toFixed(1);
+  liveCpsEl.textContent = cps.toFixed(1);
+}
+
+function finishTest(typed) {
+  isFinished = true;
+  clearInterval(timerInterval);
+
+  const elapsed = Math.max((Date.now() - startTime) / 1000, 0.1);
+  let correctChars = 0;
+
+  for (let i = 0; i < targetCode.length; i++) {
+    if (typed[i] === targetCode[i]) correctChars++;
+  }
+
+  const cps = correctChars / elapsed;
+  const accuracy = correctChars / targetCode.length;
+  const score = Math.round(cps * 100 * Math.pow(accuracy, 2) + correctChars * 2);
+
+  document.getElementById('res-cps').textContent = cps.toFixed(2);
+  document.getElementById('res-time').textContent = elapsed.toFixed(1) + 's';
+  document.getElementById('res-score').textContent = score;
+
+  modal.classList.add('show');
+}
+
+document.querySelectorAll('#lang-buttons button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelector('#lang-buttons .active').classList.remove('active');
+    btn.classList.add('active');
+    currentLang = btn.dataset.lang;
+    initTest();
+  });
+});
+
+document.querySelectorAll('#line-buttons button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelector('#line-buttons .active').classList.remove('active');
+    btn.classList.add('active');
+    lineCount = parseInt(btn.dataset.lines, 10);
+    initTest();
+  });
+});
+
+initTest();
+</script>
+</body>
+</html>
